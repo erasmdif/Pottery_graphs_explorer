@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="gh-owner"  content="TUO_USERNAME_GH">
+  <meta name="gh-repo"   content="NOME_REPO">
+  <meta name="gh-branch" content="main"><!-- opzionale; default: main -->
+  <title>Ceramic Shapes Visualizer</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Librerie (CDN, ok per GitHub Pages) -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@2.0.1/dist/chartjs-chart-matrix.min.js"></script>
+  
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🧱 Ceramic Shapes Visualizer</h1>
+      <span class="muted">Istogrammi / Totali / Dispersione / Heatmap / Trend · Shape ⇄ Type · Multi-fase</span>
+    </header>
+
+    <section class="toolbar">
+      <!-- Dati -->
+      <div class="card">
+        <h2>1) Dati</h2>
+        <div class="stack gap8">
+          <label class="label">Carica CSV</label>
+          <input id="file" class="input" type="file" accept=".csv" />
+        </div>
+        <div class="divider"></div>
+        <div class="stack gap8">
+          <label class="label">Oppure scegli dalla cartella <code>data/</code></label>
+          <div class="row-inline gap8">
+            <select id="dataSelect" class="select" disabled>
+              <option>Scansiona la cartella…</option>
+            </select>
+            <button id="scanDataBtn" class="button" type="button">Aggiorna elenco</button>
+          </div>
+          <div class="legend muted">
+            Per elencare i file, aggiungi <code>data/_list.json</code> (array di nomi CSV) nella repo.
+          </div>
+        </div>
+      </div>
+
+      <!-- Fasi -->
+      <div class="card">
+        <h2>2) Fasi</h2>
+        <div id="periodsBox" class="checks"></div>
+        <div class="legend" id="kpi"></div>
+      </div>
+
+      <!-- Raggruppa + Percentuali -->
+      <div class="card">
+        <h2>Raggruppa per</h2>
+        <div class="radio-group">
+          <label><input type="radio" name="groupBy" value="shape" checked> Shape</label>
+          <label><input type="radio" name="groupBy" value="type"> Type</label>
+        </div>
+        <div class="legend">
+          <label class="switch-inline">
+            <input id="percentMode" type="checkbox">
+            <span>Percentuali per sito (per fase)</span>
+          </label>
+        </div>
+        <div class="legend">
+          <label class="switch-inline">
+            <input id="excludeZeroSites" type="checkbox" checked>
+            <span>Escludi siti senza attestazioni</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Modalità grafico -->
+      <div class="card">
+        <h2>Modalità grafico</h2>
+        <select id="mode" class="select">
+          <option value="site-stacked">Per sito (barre impilate)</option>
+          <option value="totals">Totali per categoria</option>
+          <option value="scatter">Dispersione (bubble)</option>
+          <option value="heatmap">Heatmap siti×categorie</option>
+          <option value="trend">Trend (linee multi-fase)</option>
+        </select>
+        <div class="stack gap8">
+          <label class="label">Visualizzazione multi-fase</label>
+          <select id="multiMode" class="select">
+            <option value="compare">Confronto fasi</option>
+            <option value="aggregate">Aggrega per categoria</option>
+          </select>
+        </div>
+        <div class="legend">
+          <label class="switch-inline">
+            <input id="totalsStacked" type="checkbox" checked>
+            <span>Totali multi-fase: impilate</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Filtro siti -->
+      <div class="card">
+        <h2>Filtra siti</h2>
+        <input id="siteFilter" class="input" placeholder="es. Thebes o Eutresis" />
+        <div class="legend muted">Corrispondenza parziale (case-insensitive)</div>
+      </div>
+
+      <!-- Top N -->
+      <div class="card">
+        <h2>Top categorie</h2>
+        <input id="topN" type="range" min="3" max="30" value="12" class="slider" />
+        <div class="legend"><span class="pill">Mostra Top <span id="topNVal">12</span> (resto in “Other”)</span></div>
+      </div>
+
+      <!-- Esporta -->
+      <div class="card">
+        <h2>Esporta</h2>
+        <div class="legend">
+          <button id="btnPng" class="button" type="button">Scarica PNG</button>
+          <button id="btnCsv" class="button" type="button">Scarica CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grafico -->
+    <section class="row">
+      <div class="card chart-card">
+        <div class="row-between">
+          <h2 id="chartTitle">Grafico</h2>
+          <div class="row-inline gap8" id="trendControls" style="display:none">
+            <label class="label">Categoria</label>
+            <select id="categorySelect" class="select" style="min-width:220px">
+              <option>—</option>
+            </select>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="chart"></canvas>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Legenda</h2>
+          <div class="legend" id="legend"></div>
+        </div>
+        <div class="card">
+          <h2>Note</h2>
+          <div class="note">
+            <ul>
+              <li><strong>Shape + Period</strong> è la chiave univoca.</li>
+              <li>Nomi sito identici (spazi/case normalizzati) sono unificati.</li>
+              <li>Vuoti/“Null” → 0. In “Percentuali”, il denominatore è il totale del sito per <em>ciascuna</em> fase.</li>
+              <li>“Escludi siti senza attestazioni” nasconde i siti che totalizzano 0 nei periodi selezionati.</li>
+              <li>Per la scansione automatica di <code>data/</code>, pubblica un file <code>data/_list.json</code> con i nomi dei CSV (es. <code>[\"beotia.csv\",\"thebes.csv\"]</code>).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div>Chart.js + PapaParse • GH Pages ready • UI moderna ✨</div>
+    </footer>
+  </div>
+
+  <!-- Il codice JS verrà incollato nel prossimo messaggio come app.js -->
+  <script src="app.js"></script>
+  <script type="module">
+    import { Tutorial } from './tutorial.js';
+    // Avvio automatico al primo caricamento; metti autoStart:false per mostrare un pulsante “Guida”
+    new Tutorial({ autoStart: true, getPath: (p)=>p });
+  </script>
+</body>
+</html>
